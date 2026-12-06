@@ -121,7 +121,7 @@ docs/  schedule.md（三端调度总表）· failure-modes.md（三次丢数据�
 ## 为什么文件名还留着 `dsh-` 前缀
 
 仓库名改成了 `agent-memory-sync`（它覆盖 WorkBuddy + 本地 DSH + 云端 DSH，不该绑定单宿主），
-但**里面的脚本文件名一律没动**：`dsh-memory-sync.py`、`dsh-memory-merge.py`、`dsh-docs-sync.py`。
+但**里面的脚本文件名一律没动**：`lib/dsh-memory-sync.py`、`lib/dsh-memory-merge.py`、`lib/dsh-docs-sync.py`。
 
 原因很实际：这些文件名被生产环境的 17 条 cron 任务、巡检判活逻辑、日志与状态文件路径同时引用。
 改名要同步改 cron、healthcheck 的判活项、日志轮转规则和状态文件，**任何一个漏掉就是一次静默故障**，
@@ -134,7 +134,7 @@ docs/  schedule.md（三端调度总表）· failure-modes.md（三次丢数据�
 
 ## 注意
 
-- `redact.mjs` 只拦凭据，不做全文清洗；**不要拿它去 sed 二进制文件**（曾因此改坏过 SQLite）。
+- `lib/redact.mjs` 只拦凭据，不做全文清洗；**不要拿它去 sed 二进制文件**（曾因此改坏过 SQLite）。
 - 事故复盘见 `docs/failure-modes.md`，三段真实的丢数据场景与对应加固。
 
 ## 许可
