@@ -99,16 +99,20 @@ python3 lib/dsh-memory-merge.py
 
 ```
 bin/   mnemon-files.sh          单实例 + 独立超时的调度入口
+       mnemon-cli.mjs / mnemon-mcp-server.mjs  CLI 与 MCP 服务
+       dump-docs.mjs            文档导出
        verify-memory-health.mjs 9 项只读体检
        sync-workbuddy-to-mnemon.mjs  本机 Agent → 记忆库
        heal-index-null.mjs      修索引空值
        clean-local-memory.mjs   洗本地原件（--show 先看）
-lib/   dsh-memory-sync.py       文档层双向镜像
+lib/   dsh-docs-sync.py          documents/ 与索引校准（528 行）
+       sync-wb-docs.py          WorkBuddy 文档 → mnemon
+       dsh-memory-sync.py       文档层双向镜像
        dsh-memory-merge.py      并集合并 + 跌幅护栏
        memory-dirs.mjs          路径解析
        lock-retry.mjs           文件锁重试
        redact.mjs               凭据正则拦截（不是无差别清洗）
-docs/  architecture.md · failure-modes.md
+docs/  schedule.md（三端调度总表）· failure-modes.md（三次丢数据复盘）
 ```
 
 ## 注意
