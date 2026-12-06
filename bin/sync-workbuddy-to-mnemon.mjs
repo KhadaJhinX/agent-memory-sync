@@ -19,8 +19,8 @@ import { readFileSync, readdirSync, existsSync, statSync, writeFileSync } from "
 import { homedir } from "node:os";
 import { join, basename } from "node:path";
 import { createHash } from "node:crypto";
-import { redact, PLACEHOLDER } from "./redact.mjs";
-import { collectMemoryDirs } from "./memory-dirs.mjs";
+import { redact, PLACEHOLDER } from "../lib/redact.mjs";
+import { collectMemoryDirs } from "../lib/memory-dirs.mjs";
 
 // ---------- 凭据拦截（2026-11-17 晚定稿）----------
 // 规则只匹配「像口令/密钥」的东西（password=… / token=… / sk-… / 私钥块），不是无差别清洗，

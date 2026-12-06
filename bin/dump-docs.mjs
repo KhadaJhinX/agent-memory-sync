@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { withLockRetry } from "./lock-retry.mjs";
+import { withLockRetry } from "../lib/lock-retry.mjs";
 
 const OUT = process.argv[2] ?? join(homedir(), ".workbuddy", "mnemon-bridge", "dump");
 const ROOT = process.env.MNEMON_DATA_DIR || join(homedir(), ".mnemon");

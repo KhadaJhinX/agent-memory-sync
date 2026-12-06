@@ -20,8 +20,8 @@
 import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, statSync, copyFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, dirname } from "node:path";
-import { redact, PLACEHOLDER } from "./redact.mjs";
-import { collectMemoryDirs } from "./memory-dirs.mjs";
+import { redact, PLACEHOLDER } from "../lib/redact.mjs";
+import { collectMemoryDirs } from "../lib/memory-dirs.mjs";
 
 const WB = join(homedir(), ".workbuddy");
 const WSROOT = join(homedir(), "WorkBuddy");

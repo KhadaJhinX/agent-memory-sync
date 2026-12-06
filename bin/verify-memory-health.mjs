@@ -17,8 +17,8 @@
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
-import { redact } from "./redact.mjs";
-import { collectMemoryDirs } from "./memory-dirs.mjs";
+import { redact } from "../lib/redact.mjs";
+import { collectMemoryDirs } from "../lib/memory-dirs.mjs";
 
 const ROOT = process.env.MNEMON_DATA_DIR || join(homedir(), ".mnemon");
 const DOCS = join(ROOT, "documents");
