@@ -1,4 +1,7 @@
-# dsh-memory-sync · 多端记忆一致性同步
+# agent-memory-sync · 多端 Agent 记忆一致性同步
+
+> 覆盖三端：**WorkBuddy（本机）· 本地 DSH · 云端 DSH**。
+> 不绑定某一个宿主——任何「有本地记忆文件 + 有同步入口」的 Agent 都能接。
 
 把「本机 Agent + 远程容器 A + 远程容器 B」三端的记忆文件与 SQLite 记忆库做成**一套**：
 任一端新增，另两端在 10 分钟内跟上；任一端异常掉条，**写盘被拒绝**并留下现场快照。
@@ -73,8 +76,8 @@
 ## 快速开始
 
 ```bash
-git clone https://gitee.com/KhadaJhinX/dsh-memory-sync.git
-cd dsh-memory-sync
+git clone https://gitee.com/KhadaJhinX/agent-memory-sync.git
+cd agent-memory-sync
 
 # 1) 配环境（不配也能跑，默认值指向 /workspace/KhadaJhin）
 export SYNC_CLOUD_ROOT=/workspace/KhadaJhin     # 云端项目根
