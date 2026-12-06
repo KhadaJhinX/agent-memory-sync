@@ -1,4 +1,4 @@
-# memory-sync · 多端 Agent 记忆一致性同步
+# agent-memory-sync · 多端 Agent 记忆一致性同步
 
 > 覆盖三端：**WorkBuddy（本机）· 本地 DSH · 云端 DSH**。
 > 不绑定某一个宿主——任何「有本地记忆文件 + 有同步入口」的 Agent 都能接。
@@ -76,8 +76,8 @@
 ## 快速开始
 
 ```bash
-git clone https://gitee.com/KhadaJhinX/memory-sync.git
-cd memory-sync
+git clone https://gitee.com/KhadaJhinX/agent-memory-sync.git
+cd agent-memory-sync
 
 # 1) 配环境（不配也能跑，默认值指向 /workspace/KhadaJhin）
 export SYNC_CLOUD_ROOT=/workspace/KhadaJhin     # 云端项目根
@@ -120,7 +120,7 @@ docs/  schedule.md（三端调度总表）· failure-modes.md（三次丢数据�
 
 ## 为什么文件名还留着 `dsh-` 前缀
 
-仓库名改成了 `memory-sync`（它覆盖 WorkBuddy + 本地 DSH + 云端 DSH，不该绑定单宿主），
+仓库名改成了 `agent-memory-sync`（它覆盖 WorkBuddy + 本地 DSH + 云端 DSH，不该绑定单宿主），
 但**里面的脚本文件名一律没动**：`lib/dsh-memory-sync.py`、`lib/dsh-memory-merge.py`、`lib/dsh-docs-sync.py`。
 
 原因很实际：这些文件名被生产环境的 17 条 cron 任务、巡检判活逻辑、日志与状态文件路径同时引用。
