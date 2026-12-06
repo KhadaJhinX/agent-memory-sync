@@ -118,6 +118,20 @@ lib/   dsh-docs-sync.py          documents/ 与索引校准（528 行）
 docs/  schedule.md（三端调度总表）· failure-modes.md（三次丢数据复盘）
 ```
 
+## 为什么文件名还留着 `dsh-` 前缀
+
+仓库名改成了 `agent-memory-sync`（它覆盖 WorkBuddy + 本地 DSH + 云端 DSH，不该绑定单宿主），
+但**里面的脚本文件名一律没动**：`dsh-memory-sync.py`、`dsh-memory-merge.py`、`dsh-docs-sync.py`。
+
+原因很实际：这些文件名被生产环境的 17 条 cron 任务、巡检判活逻辑、日志与状态文件路径同时引用。
+改名要同步改 cron、healthcheck 的判活项、日志轮转规则和状态文件，**任何一个漏掉就是一次静默故障**，
+而收益只是"名字好看"。
+
+> 这条判断本身比改名更有价值：**对外可以重新命名，对内在跑的东西不要为了美观去动。**
+> 真要改，正确做法是新增别名（软链或包装脚本）+ 保留原名，跑满一个周期再切换。
+
+---
+
 ## 注意
 
 - `redact.mjs` 只拦凭据，不做全文清洗；**不要拿它去 sed 二进制文件**（曾因此改坏过 SQLite）。
