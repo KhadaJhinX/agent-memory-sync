@@ -1,0 +1,31 @@
+#!/bin/bash
+# ── 沙箱 DSH <-> 本地 DSH：文件层同步（每 10 分钟第 0 分钟档）───────────────
+# 2026-11-17 用户要求把三条记忆任务合并成两条 cron：
+#   组 A（本脚本，0,10,20,30,40,50）：dsh-memory-sync + dsh-docs-sync
+#   组 B（5,15,25,35,45,55）：dsh-memory-merge
+#
+# 为什么这么分：dsh-memory-sync 和 dsh-memory-merge **都写 runtime/MEMORY.md**
+# （前者写「云端事实」节，后者整份重建），同时跑会互相覆盖，必须错开。
+# 而 dsh-docs-sync 只碰 documents/，与两者都不共享文件，所以可以和 memory-sync 串一串。
+#
+# 顺序：memory-sync 先写 local-dsh-longterm-*.md 正文，docs-sync 再按落盘字节校准索引，
+# 反过来会让索引落后一轮。
+#
+# 耗时实测：memory-sync 7.3s + docs-sync 16.2s ≈ 23s，10 分钟周期绰绰有余。
+# 两个脚本各自写自己的日志与心跳，healthcheck 判活逻辑不受影响。
+
+K="${KJ_ROOT:-/workspace/KhadaJhin}/keep"
+LOCK=$K/.mnemon-files.lock
+
+# 单实例：上一轮若卡住（隧道假死等），跳过本轮而不是叠加进程
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  echo "$(date '+%F %T') 上一轮仍在运行，跳过" >> "$K/logs/mnemon-files.log"
+  exit 0
+fi
+
+# 各自独立超时：任一环节卡死不得拖累另一环节
+timeout 300 "$K/dsh-memory-sync.py" || echo "$(date '+%F %T') memory-sync rc=$?" >> "$K/logs/mnemon-files.log"
+timeout 420 "$K/dsh-docs-sync.py"   || echo "$(date '+%F %T') docs-sync rc=$?"   >> "$K/logs/mnemon-files.log"
+
+exit 0

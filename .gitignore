@@ -1,0 +1,25 @@
+# 环境与密钥
+.env
+.env.*
+*.local
+secrets*
+*.pem
+*.key
+
+# 依赖与产物
+node_modules/
+dist/
+target/
+.venv/
+__pycache__/
+*.pyc
+.idea/
+*.iml
+.vscode/
+
+# 系统与临时
+.DS_Store
+Thumbs.db
+*.log
+*.bak
+*.bak.*
