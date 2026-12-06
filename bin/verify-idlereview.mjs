@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 
-const ROOT = 'C:/Users/16797';
+const ROOT = 'C:/Users/<you>';
 const P = path.join(ROOT, '.dsh/profiles/desktop');
 const require_ = createRequire(path.join(P, 'node_modules/js-yaml/'));
 const yaml = require_('js-yaml');
