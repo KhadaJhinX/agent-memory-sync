@@ -3,7 +3,7 @@
 """sync-wb-docs —— 把 Windows 端 WorkBuddy→mnemon 的档案（workbuddy-*.md）镜像到云端 mnemon 档案库
 
 背景：本地 .workbuddy/memory 由 WorkBuddy 自己写，本地 mnemon-bridge（21:00 任务）把它归档成本地
-mnemon 文档（C:\\Users\\<you>\\.mnemon\\documents\\active\\workbuddy-*.md）。云端此前只在
+mnemon 文档（C:\\Users\\<USER>\\.mnemon\\documents\\active\\workbuddy-*.md）。云端此前只在
 2026-11-13 07:04 收到过一份快照，之后不再更新 → 云端 doc-search 看不到最新 WorkBuddy 记忆。
 本脚本单向（本地→云端）按 size 差异补齐，并顺带把 index.json 里对应条目的 size/contentHash 校准。
 
@@ -17,25 +17,20 @@ import os
 import subprocess
 import sys
 
-# ── 环境配置：按你的部署改这里，或用环境变量覆盖 ───────────────────────
-CLOUD_ROOT = os.environ.get("SYNC_CLOUD_ROOT", "/workspace/KhadaJhin")
-WIN_USER   = os.environ.get("SYNC_WIN_USER", "<you>")
-
-
-KEY = f"{CLOUD_ROOT}/keep/ssh/local_key"
+KEY = "/workspace/KhadaJhin/keep/ssh/win_local"  # 单钥化 2026-12-09：唯一私钥 keep/ssh/win_local
 OPTS = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=10"]
 SSH = ["ssh", "-i", KEY, "-p", "2222"] + OPTS
 SCP = ["scp", "-P", "2222", "-i", KEY] + OPTS
 
-WIN_ACTIVE = f'C:/Users/{WIN_USER}/.mnemon/documents/active'
-CLOUD_DOCS = f"{CLOUD_ROOT}/home/.mnemon/documents"
+WIN_ACTIVE = r"<YOUR_HOME>\.mnemon\documents\active"
+CLOUD_DOCS = "/workspace/KhadaJhin/home/.mnemon/documents"
 CLOUD_ACTIVE = CLOUD_DOCS + "/active"
 INDEX = CLOUD_DOCS + "/index.json"
-LOG = f"{CLOUD_ROOT}/keep/logs/sync-wb-docs.log"
+LOG = "/workspace/KhadaJhin/keep/logs/sync-wb-docs.log"
 # 心跳：本脚本「无变化就完全静默」，日志 mtime 会被巡检误判成 stale，
 # 所以每轮无论有没有活都写一个心跳文件，判活只看它（healthcheck 第 7 段）。
-HB = f"{CLOUD_ROOT}/keep/.hb-sync-wb-docs"
-STAGE = f"{CLOUD_ROOT}/data/wb-docs-stage"
+HB = "/workspace/KhadaJhin/keep/.hb-sync-wb-docs"
+STAGE = "/workspace/KhadaJhin/data/wb-docs-stage"
 
 PS_LIST = (
     "powershell -NoProfile -Command \""
@@ -63,7 +58,7 @@ def body_hash(path):
 
 
 def list_remote():
-    r = subprocess.run(SSH + ["{WIN_USER}@127.0.0.1", PS_LIST], capture_output=True)
+    r = subprocess.run(SSH + ["<USER>@localhost", PS_LIST], capture_output=True)
     if r.returncode != 0:
         return None
     out = {}
@@ -90,7 +85,7 @@ def main():
         if os.path.exists(dst) and os.path.getsize(dst) == size:
             continue
         tmp = os.path.join(STAGE, name)
-        r = subprocess.run(SCP + ["{WIN_USER}@127.0.0.1:" + WIN_ACTIVE.replace("\\", "/") + "/" + name, tmp],
+        r = subprocess.run(SCP + ["<USER>@localhost:" + WIN_ACTIVE.replace("\\", "/") + "/" + name, tmp],
                            capture_output=True)
         if r.returncode != 0 or not os.path.exists(tmp) or os.path.getsize(tmp) != size:
             say("拉取失败：%s" % name)

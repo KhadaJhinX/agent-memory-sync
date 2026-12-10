@@ -24,22 +24,55 @@ import sys
 import tempfile
 import datetime
 
-# ── 环境配置：按你的部署改这里，或用环境变量覆盖 ───────────────────────
-CLOUD_ROOT = os.environ.get("SYNC_CLOUD_ROOT", "/workspace/KhadaJhin")
-KEY        = os.environ.get("SYNC_SSH_KEY", f"{CLOUD_ROOT}/keep/ssh/local_key")
-WIN_USER    = os.environ.get("SYNC_WIN_USER", "<you>")
-WIN_MEM     = os.environ.get("SYNC_WIN_MEM",     r"C://Users//<you>//Documents//deepseek-harness//default-workspace//MEMORY.md")
-WIN_MEM_SCP = os.environ.get("SYNC_WIN_MEM_SCP", "/C:/Users/<you>/Documents/deepseek-harness/default-workspace/MEMORY.md")
-CLOUD_MEM       = f"{CLOUD_ROOT}/home/.mnemon/runtime/MEMORY.md"
-DOC_GLOB        = f"{CLOUD_ROOT}/home/.mnemon/documents/active/local-dsh-longterm-*.md"
-CLOUD_DOC_INDEX = f"{CLOUD_ROOT}/home/.mnemon/documents/index.json"
-SESS_DIR        = f"{CLOUD_ROOT}/apps/dsh/home/sessions"
-STATE           = f"{CLOUD_ROOT}/keep/.memory-sync-state.json"
-LOG             = f"{CLOUD_ROOT}/keep/logs/dsh-memory-sync.log"
+KEY = "/workspace/KhadaJhin/keep/ssh/win_local"  # 单钥化 2026-12-09：唯一私钥 keep/ssh/win_local
+WIN_MEM = "C:\\Users\\<USER>\\Documents\\deepseek-harness\\default-workspace\\MEMORY.md"
+WIN_MEM_SCP = "/<YOUR_HOME>/Documents/deepseek-harness/default-workspace/MEMORY.md"
+CLOUD_MEM = "/workspace/KhadaJhin/home/.mnemon/runtime/MEMORY.md"
+DOC_GLOB = "/workspace/KhadaJhin/home/.mnemon/documents/active/local-dsh-longterm-*.md"
+CLOUD_DOC_INDEX = "/workspace/KhadaJhin/home/.mnemon/documents/index.json"
+SESS_DIR = "/workspace/KhadaJhin/apps/dsh/home/sessions"
+STATE = "/workspace/KhadaJhin/keep/.memory-sync-state.json"
+LOG = "/workspace/KhadaJhin/keep/logs/dsh-memory-sync.log"
 
 OPTS = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=10"]
 SSH_BASE = ["-i", KEY, "-p", "2222"] + OPTS   # ssh 用小写 -p
 SCP_BASE = ["-P", "2222", "-i", KEY] + OPTS   # scp 用大写 -P
+
+# 2026-12-10 18:41：连接地址固定用 localhost。
+#   历史（当天事故）：这里原来写死 127.0.0.1；cpolar 的 -R 转发被 sshd 绑到
+#   [::1]:2222 之后，IPv4 连不上 → tunnel_ok() 恒 False → 每次只记一行
+#   「本地离线」就 return，同步静默停摆 8 小时，两端各自的记忆都是"最新"，
+#   只是不再互传。
+#   为什么不是「127.0.0.1 + ::1 候选探测」：scp 的 `host:path` 语法里 host 不能
+#   含冒号，`<USER>@::1:/C:/...` 会报 `hostname contains invalid characters`，
+#   加方括号也不行。localhost 在 /etc/hosts 里同时映射 v4/v6，getaddrinfo
+#   会自动回退，且不含冒号 —— 这才是稳的写法。
+WIN_HOST = "localhost"
+
+
+def win_host():
+    """隧道落地地址。返回 localhost 之前先确认真的能握手，否则返回 None。
+
+    为什么要探：端口"通"不等于 sshd 通。当天 C2 侧有个 /tmp/fwd.py 占着
+    0.0.0.0:2222 转发到一个不存在的目标 —— TCP 能建连，SSH 立刻被 close。
+    只看端口会误判成健康。
+    """
+    try:
+        r = subprocess.run(["ssh"] + SSH_BASE + ["<USER>@" + WIN_HOST, "echo", "OK"],
+                           capture_output=True, timeout=25)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if r.returncode == 0 and b"OK" in r.stdout:
+        return WIN_HOST
+    return None
+
+
+def win_target():
+    """scp/ssh 用的 user@host；不可达时抛 RuntimeError（调用方转成"离线"）。"""
+    if win_host() is None:
+        raise RuntimeError("隧道不通（localhost:2222 握手失败）")
+    return "<USER>@" + WIN_HOST
+
 
 
 def say(m):
@@ -53,7 +86,7 @@ def sha(s):
     return hashlib.sha256(s.strip().encode()).hexdigest()
 
 
-SECRETS_LIST = f"{CLOUD_ROOT}/conf/secrets.list"
+SECRETS_LIST = "/workspace/KhadaJhin/conf/secrets.list"
 
 def _secrets():
     """读取需要拦截的明文凭据清单（每行一个值，忽略注释与空行）。"""
@@ -73,7 +106,7 @@ def redact(text):
 
     背景：secret-scan.sh 只在每天 06:00 洗一次云端记忆库，而本脚本每 10 分钟就可能
     用本地 MEMORY.md 整份覆盖镜像文档 —— 只要源头还带着明文，洗完几小时就会重新长回来
-    （实测 11-17 洗掉、11-18 11:40 又出现 root/<SSH_PASS>）。所以在写出路径上再挡一道。
+    （实测 11-17 洗掉、11-18 11:40 又出现 root/原口令）。所以在写出路径上再挡一道。
     """
     n = 0
     for sec in _secrets():
@@ -97,14 +130,16 @@ def save_state(st):
 
 
 def tunnel_ok():
+    """隧道是否通。2026-12-10 18:52：委托给 win_host()，由 localhost 的 getaddrinfo
+    自行回退 v4/v6 —— 不管 sshd 把 -R 绑到哪个地址族都能连。
+
+    原实现写死 127.0.0.1；sshd 把 -R 绑到 [::1] 之后就永远 False，
+    而 False 的语义是"本地离线，正常跳过"，所以事故被包装成了正常态。
+    """
     try:
-        r = subprocess.run(["ssh"] + SSH_BASE + [f"{WIN_USER}@127.0.0.1", "echo", "OK"],
-                           capture_output=True, timeout=30)
-    except (subprocess.TimeoutExpired, OSError):
-        # 2026-11-14：超时/找不到 ssh 以前会抛未捕获异常，被 cron 的 >/dev/null 吞掉，
-        # 表现为"12 小时没有任何日志"，无法区分"没事发生"和"脚本挂了"。
+        return win_host() is not None
+    except Exception:
         return False
-    return r.returncode == 0 and b"OK" in r.stdout
 
 
 def heartbeat(st, reason):
@@ -134,7 +169,11 @@ def heartbeat(st, reason):
 
 def pull_local():
     tmp = tempfile.mktemp(suffix=".md")
-    r = subprocess.run(["scp"] + SCP_BASE + [f"{WIN_USER}@127.0.0.1:" + WIN_MEM_SCP, tmp],
+    try:
+        src = win_target() + ":" + WIN_MEM_SCP
+    except Exception:
+        return None
+    r = subprocess.run(["scp"] + SCP_BASE + [src, tmp],
                        capture_output=True, timeout=90)
     if r.returncode != 0 or not os.path.exists(tmp):
         return None
@@ -146,7 +185,12 @@ def pull_local():
 def push_local(text):
     tmp = tempfile.mktemp(suffix=".md")
     open(tmp, "w", encoding="utf-8", newline="").write(text)
-    r = subprocess.run(["scp"] + SCP_BASE + [tmp, f"{WIN_USER}@127.0.0.1:" + WIN_MEM_SCP],
+    try:
+        dst = win_target() + ":" + WIN_MEM_SCP
+    except Exception:
+        os.unlink(tmp)
+        return False
+    r = subprocess.run(["scp"] + SCP_BASE + [tmp, dst],
                        capture_output=True, timeout=120)
     os.unlink(tmp)
     return r.returncode == 0
@@ -211,7 +255,7 @@ def touch_cloud_index(fn, new_hash, size_bytes):
     say("index 已校准 %s：updatedAt=%s" % (fn, now))
 
 
-WIN_DOCS_SCP = f"/C:/Users/{WIN_USER}/.mnemon/documents"
+WIN_DOCS_SCP = "/<YOUR_HOME>/.mnemon/documents"
 
 
 def local_doc_same(fn, content):
@@ -219,7 +263,11 @@ def local_doc_same(fn, content):
     dst = "%s/active/%s" % (WIN_DOCS_SCP.strip("/"), fn)
     tmp = tempfile.mktemp(suffix=".md")
     try:
-        r = subprocess.run(["scp"] + SCP_BASE + [f"{WIN_USER}@127.0.0.1:" + dst, tmp],
+        try:
+            _src = win_target() + ":" + dst
+        except Exception:
+            return None
+        r = subprocess.run(["scp"] + SCP_BASE + [_src, tmp],
                            capture_output=True, timeout=120)
         if r.returncode != 0 or not os.path.exists(tmp):
             return False
@@ -246,7 +294,11 @@ def push_doc_to_local(fn, content):
     try:
         with open(tmp, "w", encoding="utf-8", newline="") as f:
             f.write(content)
-        r = subprocess.run(["scp"] + SCP_BASE + [tmp, f"{WIN_USER}@127.0.0.1:" + dst],
+        try:
+            _dst = win_target() + ":" + dst
+        except Exception:
+            return False
+        r = subprocess.run(["scp"] + SCP_BASE + [tmp, _dst],
                            capture_output=True, timeout=120)
         if r.returncode != 0:
             say("镜像->本地 %s 推送失败：%s" % (fn, (r.stderr or b"").decode()[:120]))
@@ -264,7 +316,7 @@ def update_cloud_doc(local_text):
     files = glob.glob(DOC_GLOB)
     if not files:
         say("镜像文档不存在，跳过 本地->云端")
-        return
+        return "nodoc"
     f = files[0]
     s = open(f, encoding="utf-8").read()
     m = re.match(r"^---\n(.*?)\n---\n(.*)$", s, re.S)
@@ -276,7 +328,9 @@ def update_cloud_doc(local_text):
         if not local_doc_same(fn_, "---\n" + fm + "\n---\n" + body):
             if push_doc_to_local(fn_, "---\n" + fm + "\n---\n" + body):
                 say("镜像->本地：补齐旧版本（%d 字符）" % len(body))
-        return
+                return "aligned-fixed"
+        # 2026-12-10 18:52：原来这里直接 return，一声不响。见文件头 ① 号说明。
+        return "aligned"
     new_hash = sha(new_body)
     fm = re.sub(r'content_hash:\s*"[0-9a-f]+"', 'content_hash: "%s"' % new_hash, fm)
     fm = re.sub(r'updated_at:\s*"[^"]*"',
@@ -287,6 +341,7 @@ def update_cloud_doc(local_text):
     if push_doc_to_local(os.path.basename(f), content):
         say("镜像->本地：已同步（%d 字符）" % len(new_body))
     say("本地->云端：已更新文档（%d 字符）" % len(new_body))
+    return "pushed"
 
 
 def push_cloud_facts(local_text):
@@ -340,10 +395,14 @@ def main():
     local2 = pull_local()
     if local2 is None:
         local2 = local_text
-    update_cloud_doc(local2)
+    doc_status = update_cloud_doc(local2)
 
     save_state({"local_hash": sha(local2), "cloud_hash": c_hash, "sess_sig": s_sig,
                 "at": datetime.datetime.now().isoformat(timespec="seconds")})
+    # 2026-12-10 18:52：内容两侧已一致但会话指纹变了（changed=True）时，
+    # 原来不留任何痕迹。交给 heartbeat 记一句，6 小时最多一次。
+    if doc_status == "aligned":
+        heartbeat(st, "云端镜像已一致")
     return 0
 
 

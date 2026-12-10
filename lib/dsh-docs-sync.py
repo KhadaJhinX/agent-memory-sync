@@ -49,28 +49,27 @@ import tempfile
 import datetime
 import time
 
-# ── 环境配置：按你的部署改这里，或用环境变量覆盖 ───────────────────────
-CLOUD_ROOT = os.environ.get("SYNC_CLOUD_ROOT", "/workspace/KhadaJhin")
-WIN_USER   = os.environ.get("SYNC_WIN_USER", "<you>")
-
-
-KEY = f"{CLOUD_ROOT}/keep/ssh/local_key"
-CLOUD_DOCS = f"{CLOUD_ROOT}/home/.mnemon/documents"
+KEY = "/workspace/KhadaJhin/keep/ssh/win_local"
+CLOUD_DOCS = "/workspace/KhadaJhin/home/.mnemon/documents"
 CLOUD_ACTIVE = os.path.join(CLOUD_DOCS, "active")
 CLOUD_INDEX = os.path.join(CLOUD_DOCS, "index.json")
-WIN_DOCS_SCP = f"/C:/Users/{WIN_USER}/.mnemon/documents"
-WIN_TMP = f"/C:/Users/{WIN_USER}/.mnemon/_sync"
-WIN_PY = f'python C:/Users/{WIN_USER}/.mnemon/_sync/%s'
-WIN = f"{WIN_USER}@127.0.0.1"
-LOG = f"{CLOUD_ROOT}/keep/logs/dsh-docs-sync.log"
-HB = f"{CLOUD_ROOT}/keep/.hb-dsh-docs-sync"          # 每轮刷新 mtime，供 healthcheck 判活
-LOGGAP = f"{CLOUD_ROOT}/keep/.hb-dsh-docs-sync.loggap"  # 上次"一致"日志时间
+WIN_DOCS_SCP = "/<YOUR_HOME>/.mnemon/documents"
+WIN_TMP = "/<YOUR_HOME>/.mnemon/_sync"
+WIN_PY = r"python <YOUR_HOME>\.mnemon\_sync\%s"
+# 2026-12-10 18:58：由 127.0.0.1 改 localhost。
+#   sshd 的 -R 2222 在 GatewayPorts clientspecified 下只绑 [::1]，写死 v4 就连不上；
+#   docs-sync 会整轮跳过且不刷心跳 —— 那天 `.hb-dsh-docs-sync 94min stale` 就是它。
+#   不用 ::1：WIN 参与 `host:path` 拼装，冒号会破坏解析；localhost 自动回退 v4/v6。
+WIN = "<USER>@localhost"
+LOG = "/workspace/KhadaJhin/keep/logs/dsh-docs-sync.log"
+HB = "/workspace/KhadaJhin/keep/.hb-dsh-docs-sync"          # 每轮刷新 mtime，供 healthcheck 判活
+LOGGAP = "/workspace/KhadaJhin/keep/.hb-dsh-docs-sync.loggap"  # 上次"一致"日志时间
 HB_LOG_GAP = 6 * 3600          # 无变化时最多每 6 小时打一条心跳日志
 
 # 交给 dsh-memory-sync.py 单向维护，本脚本不参与
 EXCLUDE = re.compile(r"^local-dsh-longterm-.*\.md$")
 
-OPTS = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=10"]
+OPTS = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=10", "-o", "LogLevel=ERROR"]
 SSH = ["ssh", "-i", KEY, "-p", "2222"] + OPTS
 SCP = ["scp", "-P", "2222", "-i", KEY] + OPTS
 
@@ -380,13 +379,13 @@ def index_sig(idx):
                    ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16])
 
 
-HEAL_DIR = f"{CLOUD_ROOT}/keep/mnemon-local"   # 本地辅助脚本的灾备副本（在备份范围内）
+HEAL_DIR = "/workspace/KhadaJhin/keep/mnemon-local"   # 本地辅助脚本的灾备副本（在备份范围内）
 
 
 def heal_local_scripts():
     """本地配套脚本缺失/被杀软吞掉时，从沙箱 keep/mnemon-local/ 推回去重试一次。
 
-    C:\\Users\\<you>\\.mnemon\\_sync\\ 不在任何备份范围内（沙箱备份只覆盖 {CLOUD_ROOT}
+    C:\\Users\\<USER>\\.mnemon\\_sync\\ 不在任何备份范围内（沙箱备份只覆盖 /workspace/KhadaJhin
     的七个目录），脚本丢了就等于整条同步链断掉。所以 keep/mnemon-local/ 存一份副本，
     这里做自愈。正常路径不触发，零额外开销。
     """

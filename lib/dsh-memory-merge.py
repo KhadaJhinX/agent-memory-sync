@@ -10,23 +10,94 @@
 本地离线（2222 反向隧道不通）时整轮跳过，记一行日志。
 """
 import hashlib
+import io
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import datetime
 
-# ── 环境配置：按你的部署改这里，或用环境变量覆盖 ───────────────────────
-CLOUD_ROOT = os.environ.get("SYNC_CLOUD_ROOT", "/workspace/KhadaJhin")
-KEY      = os.environ.get("SYNC_SSH_KEY", f"{CLOUD_ROOT}/keep/ssh/local_key")
-CLOUD_DB = f"{CLOUD_ROOT}/home/.mnemon/data/default/mnemon.db"
-CLOUD_RT = f"{CLOUD_ROOT}/home/.mnemon/runtime"
-WIN_USER = os.environ.get("SYNC_WIN_USER", "<you>")
-WIN_TMP  = os.environ.get("SYNC_WIN_TMP", "/C:/Users/<you>/.mnemon/_sync")
-WIN_PY   = os.environ.get("SYNC_WIN_PY",  r"python C://Users//<you>//.mnemon//_sync//%s")
-LOG      = f"{CLOUD_ROOT}/keep/logs/dsh-memory-merge.log"
+# ---------- 脱敏闸门（2026-12-10 新增）----------
+# 为什么必须有：本脚本是「本地 mnemon.db <-> 云端 mnemon.db」的双向通道，
+# 并集写回时明文会跟着流到对端（2026-12-10 实测 insights.content 里就有
+# <样例口令> / 裸口令 这类从对端流进来的明文）。写回前逐条清洗，
+# 与 keep/secret-scan-inner.sh、WorkBuddy 侧 redact.mjs 用同一套规则和占位符。
+PH = "\u2039\u5df2\u8131\u654f\u203a"  # ‹已脱敏›
+LABEL = r"(?<![A-Za-z])(?:\u5bc6\u7801|\u53e3\u4ee4|password|passwd|pwd)\s*(?:\u5df2|\u88ab)?\s*(?:\u91cd\u7f6e\u4e3a|\u91cd\u7f6e\u6210|\u91cd\u8bbe\u4e3a|\u6539\u6210|\u6539\u4e3a|\u8bbe\u4e3a|\u8bbe\u7f6e\u4e3a|\u662f|\u4e3a|[:\uff1a=])?\s*"
+VALUE = r"(?!\.)[A-Za-z0-9!@#$%^&*._+-]{4,64}"
+TECH = {"securitycenter2","securitycenter","cimv2","subscription","default",
+        "standardcimv2","wmi","directory","rsop","policy","hardware","applications"}
+
+def _load_secrets():
+    vals = []
+    try:
+        with io.open("/workspace/KhadaJhin/conf/secrets.list", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                v = line.strip()
+                if v and not v.startswith("#") and len(v) >= 5:
+                    vals.append(v)
+    except Exception:
+        pass
+    return sorted(set(vals), key=len, reverse=True)
+
+SECRETS = _load_secrets()
+_RULES = [
+    (re.compile(r"(?<![\w])((?:root|admin|ubuntu|centos|debian)\s*[/:\uff1a]\s*)([A-Za-z0-9]{4,24})(?!\w)"),
+     lambda m: (m.group(1) + PH) if (re.search(r"\d", m.group(2)) and m.group(2).lower() not in TECH) else None),
+    (re.compile("(%s)([*`]{1,3})(%s)([*`]{1,3})" % (LABEL, VALUE), re.I),
+     lambda m: (m.group(1) + m.group(2) + PH + m.group(4)) if re.search(r"[\d!@#$%^&*]", m.group(3)) else None),
+    (re.compile("(%s)(%s)" % (LABEL, VALUE), re.I),
+     lambda m: (m.group(1) + PH) if re.search(r"[\d!@#$%^&*]", m.group(2)) else None),
+    (re.compile(r"\b(?:sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{16,})\b"),
+     lambda m: PH),
+    (re.compile(r"((?:api[_-]?key|access[_-]?token|token|secret)\s*[:\uff1a=]\s*)([A-Za-z0-9._\-+/=]{12,})", re.I),
+     lambda m: m.group(1) + PH),
+]
+
+def redact(text):
+    if not isinstance(text, str) or not text:
+        return text, 0
+    out = text
+    hits = 0
+    for rx, fn in _RULES:
+        def _sub(m):
+            nonlocal hits
+            r = fn(m)
+            if r is None or r == m.group(0):
+                return m.group(0)
+            hits += 1
+            return r
+        out = rx.sub(_sub, out)
+    for sec in SECRETS:
+        c = out.count(sec)
+        if c:
+            hits += c
+            out = out.replace(sec, PH)
+    return out, hits
+
+REDACT_FIELDS = {"content", "entities", "detail", "text", "body"}
+
+def redact_row(row):
+    """对 dict 里的脱敏字段做清洗；返回 (row, hits)。仅处理 str 值。"""
+    total = 0
+    for k in list(row.keys()):
+        v = row.get(k)
+        if isinstance(v, str) and k.lower() in REDACT_FIELDS:
+            nv, h = redact(v)
+            if h:
+                row[k] = nv
+                total += h
+    return row, total
+
+KEY = "/workspace/KhadaJhin/keep/ssh/win_local"  # 单钥化 2026-12-09：唯一私钥 keep/ssh/win_local
+CLOUD_DB = "/workspace/KhadaJhin/home/.mnemon/data/default/mnemon.db"
+CLOUD_RT = "/workspace/KhadaJhin/home/.mnemon/runtime"
+WIN_TMP = "/<YOUR_HOME>/.mnemon/_sync"
+WIN_PY = r"python <YOUR_HOME>\.mnemon\_sync\%s"
+LOG = "/workspace/KhadaJhin/keep/logs/dsh-memory-merge.log"
 
 # 2026-11-19 加：runtime 条目数跌幅护栏。
 # 事故背景：11-18 19:35 本地导出 runtime 从 48 条静默掉到 28 条（idleReview 精简，
@@ -35,7 +106,7 @@ LOG      = f"{CLOUD_ROOT}/keep/logs/dsh-memory-merge.log"
 # 再经 dsh-memory-sync 传导到本地 DSH 与 WorkBuddy，一整天无人发现。
 # 现在：写盘前先比条目数，跌幅超阈值就拒绝覆盖、留存现场快照并写告警日志。
 RUNTIME_SHRINK_RATIO = 0.85      # 允许的最大保留比例，低于它即判定为异常掉条
-ALERT_LOG = f"{CLOUD_ROOT}/keep/logs/memory-coverage-alert.log"
+ALERT_LOG = "/workspace/KhadaJhin/keep/logs/memory-coverage-alert.log"
 
 MUTABLE = ("content", "category", "importance", "tags", "entities", "source",
            "deleted_at", "updated_at", "effective_importance")
@@ -43,7 +114,9 @@ MUTABLE = ("content", "category", "importance", "tags", "entities", "source",
 OPTS = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=10"]
 SSH = ["ssh", "-i", KEY, "-p", "2222"] + OPTS
 SCP = ["scp", "-P", "2222", "-i", KEY] + OPTS
-WIN = f"{WIN_USER}@127.0.0.1"
+# 2026-12-10 20:20 修：原来写 127.0.0.1（v4），但 sshd 把 -R 2222 绑在 [::1]:2222，
+# v4 连 v6 回环不通 → win_up() 恒 False → 整轮"正常跳过"，今天 66 次离线、58 次导出失败。
+WIN = "<USER>@localhost"
 
 
 def say(msg):
@@ -190,7 +263,10 @@ def main():
     uvals = [k for k in MUTABLE if k in icols]
     usql = "UPDATE insights SET %s WHERE id=?" % ",".join("%s=?" % k for k in uvals)
     add_i = upd_i = 0
+    _red_hits = 0
     for row in d["insights"]:
+        row, _h = redact_row(row)
+        _red_hits += _h
         i = row.get("id")
         if i not in cloud_upd:
             cur = c.execute(isql, [row.get(k) for k in icols])
@@ -198,6 +274,8 @@ def main():
         elif (row.get("updated_at") or "") > cloud_upd[i]:
             c.execute(usql, [row.get(k) for k in uvals] + [i])
             upd_i += 1
+    if _red_hits:
+        say("脱敏闸门：本地导出 insights 清洗 %d 处" % _red_hits)
 
     eph = ",".join("?" * len(ecols))
     esql = "INSERT OR IGNORE INTO edges (%s) VALUES (%s)" % (",".join(ecols), eph)
@@ -216,6 +294,24 @@ def main():
                 if r["id"] not in win_upd or (r.get("updated_at") or "") > win_upd[r["id"]]]
     to_win_e = [r for r in cedg
                 if (r["source_id"], r["target_id"], r["edge_type"]) not in win_edges]
+
+    # 反向脱敏闸门（2026-12-10）：云端库里若有明文，推给本地之前先洗一遍；
+    # 同时把云端库自身那一行也改成脱敏值，否则下一轮又会以「原文」推一次，永远清不掉。
+    _red_out = 0
+    _red_rows = []
+    for r in to_win_i:
+        r2, h = redact_row(r)
+        if h:
+            _red_out += h
+            _red_rows.append((r2["id"], {k: r2[k] for k in REDACT_FIELDS if k in r2}))
+            r.clear(); r.update(r2)
+    if _red_rows:
+        _uvals = [k for k in MUTABLE if k in REDACT_FIELDS and k in icols]
+        for _rid, _kv in _red_rows:
+            _sets = ",".join("%s=?" % k for k in _kv)
+            c.execute("UPDATE insights SET %s WHERE id=?" % _sets, [_kv[k] for k in _kv] + [_rid])
+        c.commit()
+        say("脱敏闸门：云端导出清洗 %d 处（%d 行，已回写云端库）" % (_red_out, len(_red_rows)))
     push_i = push_e = 0
     if to_win_i or to_win_e:
         tmp = tempfile.mktemp(suffix=".json")

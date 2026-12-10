@@ -1,0 +1,8 @@
+# 统一换行符：脚本必须是 LF（在 Windows 编辑、在 Linux 执行）
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.md text eol=lf
+*.json text eol=lf
