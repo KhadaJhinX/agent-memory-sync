@@ -108,7 +108,9 @@ bin/   mnemon-files.sh          单实例 + 独立超时的调度入口
        sync-workbuddy-to-mnemon.mjs  本机 Agent → 记忆库
        heal-index-null.mjs      修索引空值
        clean-local-memory.mjs   洗本地原件（--show 先看）
-lib/   dsh-docs-sync.py          documents/ 与索引校准（528 行）
+lib/   dsh-docs-sync.py          documents/ 与索引校准（532 行）
+       docs_manifest.py         文档清单生成（增量比对用）
+       docs_write_index.py      索引重建：manifest + 归档 → index.json
        sync-wb-docs.py          WorkBuddy 文档 → mnemon
        dsh-memory-sync.py       文档层双向镜像
        dsh-memory-merge.py      并集合并 + 跌幅护栏
