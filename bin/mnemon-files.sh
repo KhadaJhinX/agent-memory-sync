@@ -28,4 +28,21 @@ fi
 timeout 300 "$K/dsh-memory-sync.py" || echo "$(date '+%F %T') memory-sync rc=$?" >> "$K/logs/mnemon-files.log"
 timeout 420 "$K/dsh-docs-sync.py"   || echo "$(date '+%F %T') docs-sync rc=$?"   >> "$K/logs/mnemon-files.log"
 
+# ── 同步后脱敏校验（2026-12-10 新增，闭环关键）──────────────────────────────
+# 上面两个脚本会把「云端 -> 本地」和「本地 -> 云端」的档案各搬一遍。若被搬的
+# 内容里带明文（例如某个外部 agent 直接 cp 进来的档案，绕过了所有脱敏入口），
+# 它会被同步扩散到三端。原来要等 06:00 或人工体检才发现。
+# 这里在每次同步后立刻跑一次脱敏（apply），发现即修，修完再扫一遍确认干净；
+# 仍然不干净就记 ALERT —— 那种情况一般是被写死权限或文件被占用，需要人工看。
+# 用独立锁，避免与 */30 的 secret-scan 主任务抢同一把锁而互相跳过。
+# 依赖：同目录的 secret-scan.sh（见 sandbox-ops 仓库 scripts/secret-scan.sh）。
+(
+  if flock -n 8; then
+    _out=$(timeout 180 /bin/bash "$K/secret-scan.sh" 2>&1)
+    case "$_out" in
+      *FAIL*|*ROLLBACK*) echo "$(date '+%F %T') ALERT secret-scan: $_out" >> "$K/logs/mnemon-files.log" ;;
+    esac
+  fi
+) 8>"$K/.mnemon-files-redact.lock"
+
 exit 0
